@@ -39,16 +39,18 @@ def faulty_reading(rng: np.random.Generator, drift: float = 0.0) -> tuple[dict, 
     return r, str(fault)
 
 
-def make_dataset(n: int = 10_000, anomaly_rate: float = 0.03, seed: int = 42) -> pd.DataFrame:
-    """Labelled dataset. Labels are only used to evaluate the model, never to train it."""
+def make_dataset(n: int = 10_000, anomaly_rate: float = 0.03, seed: int = 42,
+                 drift: float = 0.0) -> pd.DataFrame:
+    """Labelled dataset. Labels are only used to evaluate the model, never to train it.
+    `drift` shifts every reading as if the sensors had drifted (used for evaluation)."""
     rng = np.random.default_rng(seed)
     rows = []
     for i in range(n):
         if rng.random() < anomaly_rate:
-            r, fault = faulty_reading(rng)
+            r, fault = faulty_reading(rng, drift)
             r.update(is_anomaly=1, fault=fault)
         else:
-            r = normal_reading(rng)
+            r = normal_reading(rng, drift)
             r.update(is_anomaly=0, fault="none")
         r["item_id"] = f"ITEM-{i:06d}"
         rows.append(r)

@@ -1,0 +1,59 @@
+name: Compose end-to-end
+
+# Runs the exact documented command (`docker compose up --build`) with default settings
+# and records what happens minute by minute: drift starts, alerts fire, models retrain.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "How long to observe the running stack"
+        default: "14"
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Start the stack exactly as the README says
+        run: docker compose up --build -d
+      - name: Observe the running system
+        run: |
+          end=$(( $(date +%s) + ${{ github.event.inputs.minutes || 14 }} * 60 ))
+          start=$(date +%s)
+          printf "%-7s %-7s %-6s %-14s %s\n" "t" "items" "model" "rate(last200)" "alerts"
+          while [ $(date +%s) -lt $end ]; do
+            sleep 30
+            sudo python3 - "$start" <<'EOF'
+          import sqlite3, sys, time, glob, os
+          t = int(time.time()) - int(sys.argv[1])
+          try:
+              c = sqlite3.connect("data/predictions.db")
+              n = c.execute("select count(*) from predictions").fetchone()[0]
+              rate = c.execute("select avg(is_anomaly) from (select is_anomaly from predictions order by id desc limit 200)").fetchone()[0] or 0
+              al = [r[0] for r in c.execute("select rule from alerts")]
+          except Exception as e:
+              n, rate, al = 0, 0, [str(e)]
+          v = max([int(p.split("/v")[-1]) for p in glob.glob("models/v*") if os.path.exists(p + "/model.joblib")] or [0])
+          summary = {r: al.count(r) for r in set(al)}
+          print(f"{t//60:>2}m{t%60:02d}s {n:<7} v{v:<5} {rate:<14.1%} {summary}")
+          EOF
+          done
+      - name: Monitor and simulator logs
+        if: always()
+        run: |
+          docker compose logs monitor | grep -E "ALERT|retrain|Registered|reloaded|status=" | tail -60
+          docker compose logs simulator | tail -3
+      - name: Model versions
+        if: always()
+        run: sudo sh -c 'for f in models/v*/metadata.json; do echo "$f"; grep -E "trained_at|source" "$f"; done'
+      - name: Assert drift was detected and the model was retrained
+        run: |
+          sudo python3 -c "
+          import sqlite3, glob
+          rules = [r[0] for r in sqlite3.connect('data/predictions.db').execute('select rule from alerts')]
+          assert 'data_drift' in rules, 'no drift alert'
+          assert glob.glob('models/v2/model.joblib'), 'no retrained model'
+          print('OK: drift alert raised and model retrained')"
+      - if: always()
+        run: docker compose down
