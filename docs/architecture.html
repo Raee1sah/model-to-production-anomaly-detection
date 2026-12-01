@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#fff;font-family:"Segoe UI",Helvetica,Arial,sans-serif}
+</style></head><body>
+<svg id="d" width="1400" height="760" viewBox="0 0 1400 760" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
+  <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c2410c"/></marker>
+  <style>
+    .t{font-size:19px;font-weight:600;fill:#0f172a}
+    .s{font-size:14px;fill:#475569}
+    .l{font-size:13.5px;fill:#334155}
+    .lr{font-size:13.5px;fill:#c2410c}
+    .h{font-size:15px;font-weight:700;letter-spacing:1.5px;fill:#64748b}
+    .ln{stroke:#475569;stroke-width:2;fill:none;marker-end:url(#a)}
+    .lnr{stroke:#c2410c;stroke-width:2;fill:none;stroke-dasharray:7 5;marker-end:url(#r)}
+  </style>
+</defs>
+<text x="700" y="40" text-anchor="middle" style="font-size:26px;font-weight:700;fill:#0f172a">Anomaly detection as a service: system architecture</text>
+
+<!-- zone labels -->
+<text x="40" y="95" class="h">INGESTION</text>
+<text x="470" y="95" class="h">SERVING</text>
+<text x="960" y="95" class="h">STORAGE</text>
+<text x="40" y="455" class="h">MONITORING &amp; ADAPTATION</text>
+
+<!-- sensors -->
+<rect x="40" y="115" width="320" height="150" rx="12" fill="#ecfeff" stroke="#0891b2" stroke-width="2"/>
+<text x="60" y="148" class="t">Production line sensors</text>
+<text x="60" y="175" class="s">simulated by simulator/stream.py</text>
+<text x="60" y="202" class="s">temperature °C · humidity % · sound dB</text>
+<text x="60" y="229" class="s">one reading per produced item</text>
+<text x="60" y="252" class="s">faults + drift injected for testing</text>
+
+<!-- API -->
+<rect x="470" y="115" width="380" height="250" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="2"/>
+<text x="490" y="148" class="t">Prediction API (FastAPI + Uvicorn)</text>
+<text x="490" y="180" class="s">POST /predict            one reading</text>
+<text x="490" y="204" class="s">POST /predict/batch    micro-batch ≤ 1000</text>
+<text x="490" y="228" class="s">GET  /health  ·  GET /model-info</text>
+<text x="490" y="252" class="s">POST /reload   (admin token)</text>
+<line x1="490" y1="270" x2="830" y2="270" stroke="#c7d2fe"/>
+<text x="490" y="296" class="s">1. validate input (Pydantic bounds)</text>
+<text x="490" y="320" class="s">2. score with in-memory model</text>
+<text x="490" y="344" class="s">3. log prediction, return score + flag</text>
+
+<!-- registry -->
+<rect x="960" y="115" width="400" height="140" rx="12" fill="#f0fdf4" stroke="#16a34a" stroke-width="2"/>
+<text x="980" y="148" class="t">Model registry  models/v1, v2 …</text>
+<text x="980" y="176" class="s">model.joblib  (scaler + Isolation Forest)</text>
+<text x="980" y="200" class="s">metadata.json  (version, metrics, params)</text>
+<text x="980" y="224" class="s">reference.csv  (training sample for drift)</text>
+<text x="980" y="246" class="s">runs tracked in MLflow</text>
+
+<!-- store -->
+<rect x="960" y="285" width="400" height="120" rx="12" fill="#fefce8" stroke="#ca8a04" stroke-width="2"/>
+<text x="980" y="318" class="t">Prediction store (SQLite)</text>
+<text x="980" y="346" class="s">inputs, score, flag, model version,</text>
+<text x="980" y="370" class="s">latency, timestamp  ·  alerts table</text>
+<text x="980" y="394" class="s">audit trail + future training data</text>
+
+<!-- monitor -->
+<rect x="40" y="475" width="380" height="180" rx="12" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+<text x="60" y="508" class="t">Monitor  (every 30 s)</text>
+<text x="60" y="538" class="s">anomaly rate  &gt; 10 % of last 200 items</text>
+<text x="60" y="562" class="s">data drift: KS test vs training sample</text>
+<text x="60" y="586" class="s">p95 latency &gt; 100 ms</text>
+<text x="60" y="616" class="s">→ alert logged and printed</text>
+<text x="60" y="640" class="s">→ triggers retraining on drift</text>
+
+<!-- dashboard -->
+<rect x="500" y="475" width="340" height="180" rx="12" fill="#fdf4ff" stroke="#a21caf" stroke-width="2"/>
+<text x="520" y="508" class="t">Dashboard (Streamlit)</text>
+<text x="520" y="538" class="s">for factory managers</text>
+<text x="520" y="562" class="s">scores · anomaly rate · readings</text>
+<text x="520" y="586" class="s">drift table · alerts</text>
+<text x="520" y="610" class="s">model version history</text>
+
+<!-- retrain -->
+<rect x="960" y="475" width="400" height="180" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+<text x="980" y="508" class="t">Retraining job</text>
+<text x="980" y="538" class="s">train on last 1000 logged readings</text>
+<text x="980" y="562" class="s">quality gate: flag rate 1.5–6 %</text>
+<text x="980" y="586" class="s">register next version (v n+1)</text>
+<text x="980" y="610" class="s">call /reload → zero-downtime swap</text>
+
+<!-- arrows: main flow -->
+<path d="M360 175 L466 175" class="ln"/><text x="372" y="165" class="l">JSON / HTTP</text>
+<path d="M466 225 L364 225" class="ln"/><text x="380" y="245" class="l">score + flag</text>
+<path d="M956 190 L854 190" class="ln"/><text x="872" y="180" class="l">load model</text>
+<path d="M850 330 L956 330" class="ln"/><text x="870" y="320" class="l">log</text>
+<!-- store to monitor & dashboard -->
+<path d="M1000 405 L1000 425 L370 425 L370 471" class="ln"/><text x="560" y="417" class="l">recent predictions</text>
+<path d="M670 425 L670 471" class="ln"/>
+<!-- monitor to retrain -->
+<path d="M230 655 L230 690 L1160 690 L1160 659" class="lnr"/><text x="640" y="710" class="lr">drift detected → retrain</text>
+<path d="M1360 520 L1385 520 L1385 185 L1364 185" class="ln"/><text x="1265" y="455" class="l">new version</text>
+<path d="M1100 409 L1100 471" class="ln"/><text x="1040" y="452" class="l">reads</text>
+<path d="M960 560 L900 560 L900 300 L854 300" class="lnr"/><text x="868" y="590" class="lr">/reload</text>
+</svg>
+</body></html>

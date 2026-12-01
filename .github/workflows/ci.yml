@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Unit and API tests
+        run: python -m pytest -v
+      - name: Model trains and passes the quality bar
+        run: python -m anomaly_service.train
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t anomaly-service .
+      - name: Train, start the API and score one reading
+        run: |
+          mkdir -p data models
+          docker run --rm -v $PWD/data:/app/data -v $PWD/models:/app/models anomaly-service python -m anomaly_service.train
+          docker run -d --name api -p 8000:8000 -v $PWD/data:/app/data -v $PWD/models:/app/models anomaly-service
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 2; done
+          curl -sf -X POST localhost:8000/predict -H 'content-type: application/json' \
+            -d '{"temperature": 81, "humidity": 44, "sound": 77}' | tee /dev/stderr | grep -q '"is_anomaly":true'

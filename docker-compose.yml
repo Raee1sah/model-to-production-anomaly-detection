@@ -1,0 +1,46 @@
+# One command starts the whole system:  docker compose up --build
+# Then open http://localhost:8000/docs (API) and http://localhost:8501 (dashboard).
+
+x-app: &app
+  build: .
+  volumes:
+    - ./data:/app/data
+    - ./models:/app/models
+  environment:
+    API_URL: http://api:8000
+    ADMIN_TOKEN: ${ADMIN_TOKEN:-change-me}
+
+services:
+  trainer:            # trains model v1 once, if no model exists yet
+    <<: *app
+    command: sh -c "ls /app/models/v*/model.joblib >/dev/null 2>&1 || python -m anomaly_service.train"
+
+  api:
+    <<: *app
+    ports: ["8000:8000"]
+    depends_on:
+      trainer: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      retries: 5
+    restart: unless-stopped
+
+  simulator:
+    <<: *app
+    command: python simulator/stream.py --rate 5 --drift-after ${SIM_DRIFT_AFTER:-1500}
+    depends_on:
+      api: { condition: service_healthy }
+
+  monitor:
+    <<: *app
+    command: python -m anomaly_service.monitoring --watch 30 --auto-retrain
+    depends_on:
+      api: { condition: service_healthy }
+
+  dashboard:
+    <<: *app
+    command: streamlit run dashboard/app.py --server.address 0.0.0.0 --server.port 8501
+    ports: ["8501:8501"]
+    depends_on:
+      api: { condition: service_healthy }
