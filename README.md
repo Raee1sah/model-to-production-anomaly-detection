@@ -63,8 +63,10 @@ curl -X POST localhost:8000/predict -H "content-type: application/json" \
 
 ## The data
 
-No public dataset matches this factory, so the training data is synthetic (`anomaly_service/data.py`),
-built from the operating values the shop floor team would provide:
+No public dataset matches this factory, so the data is fictional, as the task allows. `anomaly_service/data.py`
+generates it with a seeded random number generator. The operating values below are assumptions chosen to be
+physically plausible for an indoor production line; they stand in for the domain knowledge the shop floor
+employees would supply, and were not taken from a real factory:
 
 | | Normal operation | Fault types injected (~3 % of items) |
 |---|---|---|
