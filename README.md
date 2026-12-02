@@ -5,7 +5,7 @@ IU International University · DLBDSMTP01 Project: From Model to Production · T
 A factory producing components for wind turbines measures **temperature, humidity and sound volume** for
 every item it makes. This project puts a simple anomaly detection model into a production-style system:
 sensor readings stream into a REST API, every reading gets an anomaly score in milliseconds, all
-predictions are logged and monitored, and the model retrains itself when the data drifts.
+predictions are logged and monitored, and the model retrains itself when the data drifts for good.
 
 ![Architecture](docs/architecture.png)
 
@@ -18,8 +18,8 @@ predictions are logged and monitored, and the model retrains itself when the dat
 | Model registry | `anomaly_service/registry.py` | Versioned folders `models/v1, v2…` with the model, its metadata and a reference sample for drift checks. |
 | Prediction API | `anomaly_service/api.py` | FastAPI service: `/predict`, `/predict/batch`, `/health`, `/model-info`, `/reload`. Validates inputs and logs every prediction. |
 | Prediction store | `anomaly_service/store.py` | SQLite log of inputs, scores, model version and latency, plus an alerts table. |
-| Monitoring | `anomaly_service/monitoring.py` | Alerts on anomaly rate, data drift (Kolmogorov–Smirnov test) and latency. Can trigger retraining. |
-| Retraining | `anomaly_service/retrain.py` | Retrains on recent production data, applies a quality gate, registers a new version and hot-swaps it into the API. |
+| Monitoring | `anomaly_service/monitoring.py` | Alerts on anomaly rate, data drift (Kolmogorov–Smirnov test) and latency. Triggers retraining only when drift persists and has settled. |
+| Retraining | `anomaly_service/retrain.py` | Retrains on recent production data, runs a training sanity check, registers a new version and hot-swaps it into the API. One job at a time (lock file). |
 | Dashboard | `dashboard/app.py` | Streamlit dashboard for the factory managers. |
 
 ## Quick start with Docker (recommended)
@@ -34,8 +34,22 @@ docker compose up --build
 - Monitoring dashboard: http://localhost:8501
 
 Compose trains model v1, starts the API, then starts the simulator, monitor and dashboard. The simulator
-switches on sensor drift after 1500 items (about five minutes) so you can watch the monitor detect it,
-retrain and reload the model. Change that with `SIM_DRIFT_AFTER=300 docker compose up`.
+switches on sensor drift after 1500 items so you can watch the monitor detect it, wait for it to settle,
+retrain and reload the model. Change the start point with `SIM_DRIFT_AFTER=300 docker compose up`.
+
+What happens with the default settings, recorded from an actual run of `docker compose up --build`
+on a GitHub Actions runner ([workflow](.github/workflows/compose-e2e.yml)):
+
+| Time | What happens |
+|---|---|
+| 0 – 6½ min | Normal running, 1.5–5.5 % of items flagged, no alerts |
+| ~7 min | Temperature starts drifting; first drift alert (retrain decision: *wait, 1 of 2 checks*) |
+| 7½ – 8½ min | Drift confirmed but still climbing; 25–44 % flagged; decision: *wait, drift still moving* |
+| ~9 min | Drift has settled at +5 °C → **retrain v2**, API reloads; flag rate back to 2.5 % within a minute |
+| 9 – 12 min | 180 s cooldown, then one follow-up retrain (**v3**) on fully settled data |
+| 12 min on | Quiet: 3.5–4.5 % flagged, no new alerts |
+
+The simulator runs at about 4.5 items per second, so drift starts at roughly 5½ minutes.
 
 ## Run without Docker
 
@@ -92,12 +106,63 @@ simple: the project focuses on running it reliably, not on squeezing out accurac
 |---|---|
 | Stream 600 items, no drift | 21 flagged (3.5 %); all 18 injected faults caught |
 | Temperature sensor drifts +5 °C | 41.5 % of items flagged → `anomaly_rate` and `data_drift` alerts |
-| Monitor retrains automatically on the last 1000 readings | v2 passes the quality gate (3.0 % flag rate); API reloads with no downtime |
+| Retrain on the last 1000 readings | v2 registered (sanity check: 3.0 % flag rate); API reloads with no downtime |
 | Keep streaming drifted data | flag rate back to 2.5 %, no alerts; 9 of 13 injected faults caught |
 
-The last row shows the trade-off of retraining without labels: v2 learned the drifted readings as the new
-normal, but it also widened its idea of normal and caught fewer faults. In a real factory, shop floor staff
-would confirm a sample of flagged items so later retraining could use labels.
+13 faults is too small a sample to judge v2, so both models were also scored on two freshly generated,
+labelled test sets of 20,000 items each, which neither model ever saw:
+
+| Model | Test data | Faults caught | Precision | F1 | False alarms on healthy items |
+|---|---|---|---|---|---|
+| v1 | no drift | 561 / 617 (91 %) | 0.92 | 0.92 | 0.2 % |
+| v1 | drifted +5 °C | 594 / 601 (99 %) | 0.08 | 0.15 | **34.9 %** |
+| v2 | drifted +5 °C | 365 / 601 (**61 %**) | 1.00 | 0.76 | 0.0 % |
+| v2 | no drift | 292 / 617 (47 %) | 0.23 | 0.31 | 5.0 % |
+
+Retraining swapped one failure for another. Under drift, v1 catches nearly every fault but flags a third
+of healthy items; v2 raises no false alarms but misses about four in ten faults. A lower anomaly rate is
+not the same as a better model. Retraining without labels can only teach the model what "normal" now looks
+like, not which items are faulty, so in a real factory shop floor staff would confirm a sample of flagged
+items and model promotion would be decided on that labelled data.
+
+Reproduce every number in this section with one command (in-process, no Docker, about a minute):
+
+```bash
+python experiments/drift_experiment.py
+```
+
+### When does the monitor retrain?
+
+Drift alone is not enough. The monitor retrains only when **all** of these hold:
+
+1. drift has been flagged on **2 consecutive checks** (it persists),
+2. the latest window looks like the previous one (the drift has **settled**, so the model is not trained
+   on a moving target),
+3. **180 s** have passed since the last retrain (cooldown),
+4. every prediction in the window came from the live model.
+
+A lock file in the retraining job stops two retrains from running at once. Without these rules, an early
+version of the system retrained six times in six minutes while the drift was still building.
+
+### About the training sanity check
+
+After retraining, the new model must flag 1.5–6 % of its own training data or it is discarded. This only
+catches a broken fit. An Isolation Forest flags about 3 % of its training data by construction (even when
+trained on random noise), so this check says nothing about whether the model detects faults. That needs
+independently labelled data, as in the table above.
+
+## Latency
+
+Measured on a 2-vCPU Intel Xeon (2.1 GHz), one client sending 1,000 sequential requests on the same
+machine (`python experiments/benchmark_latency.py`, with the API running):
+
+| Scope | p50 | p95 |
+|---|---|---|
+| Model scoring inside the API (`latency_ms`, used by the dashboard and the latency alert) | 12.4 ms | 18.2 ms |
+| Full request round trip from the client (HTTP, validation, scoring, logging) | 18.5 ms | 25.7 ms |
+| Batch of 100 readings, full round trip | 21.8 ms (0.22 ms per reading) | |
+
+Real deployments add network time between the sensors and the API.
 
 ## Tests and CI
 
@@ -105,9 +170,11 @@ would confirm a sample of flagged items so later retraining could use labels.
 python -m pytest -v
 ```
 
-15 tests cover the data generator, model quality, registry, every API endpoint, input validation and
-drift detection. GitHub Actions runs them on every push, then builds the Docker image and checks that
-the containerised API flags a faulty reading.
+22 tests cover the data generator, model quality, registry, every API endpoint, input validation, drift
+detection and the retraining rules (persistence, settling, cooldown, lock). GitHub Actions runs them on
+every push, then builds the Docker image and checks that the containerised API flags a faulty reading.
+A second workflow, `compose-e2e.yml`, runs the full `docker compose up --build` stack for 14 minutes
+and records the timeline shown above.
 
 ## Project structure
 
@@ -115,7 +182,8 @@ the containerised API flags a faulty reading.
 anomaly_service/   config, data, model, train, registry, api, store, monitoring, retrain
 simulator/         stream.py - the sensor stream
 dashboard/         app.py - Streamlit dashboard
+experiments/       drift_experiment.py, benchmark_latency.py - reproduce the reported numbers
 tests/             pytest suite
 docs/              architecture diagram and dashboard screenshot
-Dockerfile, docker-compose.yml, .github/workflows/ci.yml
+Dockerfile, docker-compose.yml, .github/workflows/ (ci.yml, compose-e2e.yml)
 ```

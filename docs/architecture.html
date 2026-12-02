@@ -66,7 +66,7 @@ body{margin:0;background:#fff;font-family:"Segoe UI",Helvetica,Arial,sans-serif}
 <text x="60" y="562" class="s">data drift: KS test vs training sample</text>
 <text x="60" y="586" class="s">p95 latency &gt; 100 ms</text>
 <text x="60" y="616" class="s">→ alert logged and printed</text>
-<text x="60" y="640" class="s">→ triggers retraining on drift</text>
+<text x="60" y="640" class="s">→ retrain only if drift persists + settles</text>
 
 <!-- dashboard -->
 <rect x="500" y="475" width="340" height="180" rx="12" fill="#fdf4ff" stroke="#a21caf" stroke-width="2"/>
@@ -80,7 +80,7 @@ body{margin:0;background:#fff;font-family:"Segoe UI",Helvetica,Arial,sans-serif}
 <rect x="960" y="475" width="400" height="180" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
 <text x="980" y="508" class="t">Retraining job</text>
 <text x="980" y="538" class="s">train on last 1000 logged readings</text>
-<text x="980" y="562" class="s">quality gate: flag rate 1.5–6 %</text>
+<text x="980" y="562" class="s">sanity check · lock · 180 s cooldown</text>
 <text x="980" y="586" class="s">register next version (v n+1)</text>
 <text x="980" y="610" class="s">call /reload → zero-downtime swap</text>
 
@@ -93,7 +93,7 @@ body{margin:0;background:#fff;font-family:"Segoe UI",Helvetica,Arial,sans-serif}
 <path d="M1000 405 L1000 425 L370 425 L370 471" class="ln"/><text x="560" y="417" class="l">recent predictions</text>
 <path d="M670 425 L670 471" class="ln"/>
 <!-- monitor to retrain -->
-<path d="M230 655 L230 690 L1160 690 L1160 659" class="lnr"/><text x="640" y="710" class="lr">drift detected → retrain</text>
+<path d="M230 655 L230 690 L1160 690 L1160 659" class="lnr"/><text x="640" y="710" class="lr">persistent, settled drift → retrain</text>
 <path d="M1360 520 L1385 520 L1385 185 L1364 185" class="ln"/><text x="1265" y="455" class="l">new version</text>
 <path d="M1100 409 L1100 471" class="ln"/><text x="1040" y="452" class="l">reads</text>
 <path d="M960 560 L900 560 L900 300 L854 300" class="lnr"/><text x="868" y="590" class="lr">/reload</text>
