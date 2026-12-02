@@ -26,3 +26,8 @@ MAX_ANOMALY_RATE = float(os.getenv("MAX_ANOMALY_RATE", "0.10"))
 DRIFT_P_VALUE = float(os.getenv("DRIFT_P_VALUE", "0.01"))
 DRIFT_MIN_STAT = float(os.getenv("DRIFT_MIN_STAT", "0.15"))  # KS statistic
 MAX_P95_LATENCY_MS = float(os.getenv("MAX_P95_LATENCY_MS", "100"))
+
+# Retraining control
+DRIFT_CHECKS_TO_RETRAIN = int(os.getenv("DRIFT_CHECKS_TO_RETRAIN", "2"))  # consecutive drift checks
+RETRAIN_COOLDOWN_S = float(os.getenv("RETRAIN_COOLDOWN_S", "180"))       # quiet period after a retrain
+RETRAIN_LOCK_STALE_S = float(os.getenv("RETRAIN_LOCK_STALE_S", "600"))   # lock older than this is abandoned
